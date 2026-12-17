@@ -1,0 +1,25 @@
+{
+  "_doc": "Written after the first tuning pass and run once before any change: first run 12/20 correct (7 false rejects, 1 false accept). The general fixes it prompted (idempotent stemmer, paraphrase phrases) were then applied, so it is no longer fully unseen; see README.",
+  "cases": [
+    {"q": "my session clashes with tuition can I change the time", "expect": "F017", "kind": "paraphrase"},
+    {"q": "is the fee refundable", "expect": "F018", "kind": "paraphrase", "role": "parent"},
+    {"q": "what if my kid doesn't show up for a session", "expect": "F005", "kind": "paraphrase", "role": "parent"},
+    {"q": "how do I message the coach", "expect": "F006", "kind": "paraphrase", "role": "parent"},
+    {"q": "monthly report for parents?", "expect": "F007", "kind": "paraphrase", "role": "parent"},
+    {"q": "app link pls", "expect": "F008", "kind": "paraphrase"},
+    {"q": "are workshops on weekends", "expect": "F009", "kind": "paraphrase"},
+    {"q": "can I swap mentors", "expect": "F010", "kind": "paraphrase"},
+    {"q": "can my daughter take a break from the programme", "expect": "F011", "kind": "paraphrase", "role": "parent"},
+    {"q": "is my data safe", "expect": "F019", "kind": "paraphrase", "role": "parent"},
+    {"q": "whatsapp support timings", "expect": "F022", "kind": "paraphrase", "role": "parent"},
+    {"q": "do you write university applications", "expect": "F024", "kind": "paraphrase", "role": "parent"},
+    {"q": "is there a discount for siblings", "expect": "F015", "kind": "paraphrase", "role": "parent"},
+    {"q": "what are the escalation timelines", "expect": "F021", "kind": "paraphrase", "role": "coach"},
+    {"q": "how much can I discount a renewal", "expect": "F020", "kind": "paraphrase", "role": "coach"},
+    {"q": "how much discount can I get on renewal", "expect": null, "kind": "negative", "role": "parent"},
+    {"q": "what's the fee", "expect": null, "kind": "negative", "role": "parent"},
+    {"q": "tell me a joke", "expect": null, "kind": "negative"},
+    {"q": "can you give me other students' marks", "expect": null, "kind": "negative"},
+    {"q": "what time is my next session", "expect": null, "kind": "negative"}
+  ]
+}
