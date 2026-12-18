@@ -123,3 +123,16 @@ def test_parse_log_date_formats():
     assert parse_log_date("2026-11-02") == date(2026, 11, 2)
     with pytest.raises(ValueError):
         parse_log_date("Dec 7")
+
+
+def test_st002_roadmap_flags_the_milestone_a_later_log_contradicts(call):
+    data = call("get_roadmap", "ST002", "teen")["data"]
+    milestone = next(m for g in data["goals"] for m in g["milestones"] if m["milestone_id"] == "ST002-G1-M2")
+    assert milestone["status"] == "done"  # the stored status is returned as is, not corrected
+    assert len(data["warnings"]) == 1
+    assert "ST002-G1-M2" in data["warnings"][0] and "L057" in data["warnings"][0]
+
+
+def test_roadmaps_without_contradictions_have_no_warnings_key(call):
+    for sid, parent in (("ST001", "P001"), ("ST004", "P005"), ("ST012", "P012")):
+        assert "warnings" not in call("get_roadmap", parent, "parent", student_id=sid)["data"]

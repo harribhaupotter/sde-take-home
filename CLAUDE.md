@@ -15,14 +15,16 @@ uv run pytest tests/test_reschedule_rules.py::test_notice_of_11h59m_is_refused  
 uv run ruff check . && uv run ruff format .  # lint and format (line length 120)
 python scripts/smoke.py http://127.0.0.1:8000  # stdlib-only check against a running server
 docker compose up                            # container on port 8000
+uv run python scripts/mutation_check.py [name]  # break each rule in a temp copy; tests must fail (~2 min)
 ```
 
 ## Contract (do not change)
 
 - `POST /tools/<name>` with `{caller_id, role, args}` → `{"ok": true, "data": ...}` or `{"ok": false, "error": {"code", "message"}}`, always HTTP 200. Codes: `forbidden`, `not_found`, `invalid_request`, `needs_clarification` only.
 - `data` shapes are fixed by `data/sample_calls.json`; `tests/test_contract.py` replays them exactly.
-- `GET /tools` → `{"tools": [{name, description, input_schema}]}`; descriptions are written for an LLM reader (what to call, what to pass, what each error means).
-- `POST /reset` restores the data and empties `actions_log.jsonl`. The service also resets on start.
+- `GET /tools` → `{"tools": [{name, description, input_schema, parameters}], "identity", "error_codes"}`. The two schema keys hold the same schema. Descriptions are written for an LLM reader: what to call, what to pass, what each error means.
+- `POST /reset` restores the data and empties `actions_log.jsonl`. On start, `Store` replays the existing log, so actions survive a restart.
+- Unknown routes and methods also get the envelope (with HTTP 404/405), via the exception handler in `main.py`.
 - "Now" comes from `data/meta.json` via `app.clock.now()`; never read the system clock. Tests move it with the `at` fixture.
 
 ## Architecture
@@ -36,8 +38,9 @@ Every call goes through `app/main.py:_run` in a fixed order: envelope → tool l
 - **`app/sanitize.py`** cuts sentences addressed to an AI from returned free text (S010 holds a real injection). Coaches alone get `internal_note`.
 - **`app/faq_search.py`** is deterministic word matching with a threshold. If the best match is an FAQ the caller can't see, it returns nothing rather than the next-best entry.
 - **Errors:** raise `ToolError(code, message, suggested_tool=...)`. Messages must not echo input values or name another family's student.
-- **`app/tools/registry.py`:** each tool is an `Args` subclass (`extra="forbid"`, `strict=True`, strips whitespace), a description and a handler. `is_action` tools log through `store.record_action`, and only on success.
+- **`app/tools/registry.py`:** each tool is an `Args` subclass (`extra="forbid"`, `strict=True`, strips whitespace), a description and a handler. `is_action` tools log through `store.record_action`, and only on success. **Log first, then mutate:** use `store.peek_id` before the log write and `next_id` after it, and change state only after `record_action` returns.
+- `reschedule_session` parses `new_datetime` in the handler, after `require_session`. That way an outsider gets `forbidden` before any datetime feedback. A date-only or time-only value → `needs_clarification`.
 
 ## Tests
 
-`tests/conftest.py`'s `call` fixture leak-scans every response (contact data, internal notes for non-coaches, internal FAQs, injection text). Add new cases through it. When changing FAQ matching, run `uv run pytest tests/test_evals.py -s`. It reports false accepts and false rejects separately, and a false accept (a wrong answer presented as right) must stay at 0. `tests/evals/faq_heldout.json` was written as a held-out set; keep tuning changes general rather than fitting individual cases.
+`tests/conftest.py`'s `call` fixture leak-scans every response (contact data, internal notes for non-coaches, internal FAQs, injection text). Add new cases through it. When adding a rule, add a matching entry to `scripts/mutation_check.py`. If the real data never triggers the rule, test it with a synthetic change to `app.state.store.data` (see `tests/test_sequences.py`). When changing FAQ matching, run `uv run pytest tests/test_evals.py -s`. It reports false accepts and false rejects separately, and a false accept (a wrong answer presented as right) must stay at 0. `faq_heldout.json` and `faq_external.json` were meant as held-out sets; keep tuning changes general rather than fitting individual cases.

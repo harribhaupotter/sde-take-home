@@ -25,9 +25,11 @@ SECRET = "P007-SECRET-VALUE"
         ("list_students", {"name": ["Aarav"]}),
         ("reschedule_session", {"session_id": "S001"}),  # missing new time
         ("reschedule_session", {"session_id": "S001", "new_datetime": "next tuesday 5pm"}),
-        ("reschedule_session", {"session_id": "S001", "new_datetime": "2026-12-23"}),  # date only
-        ("escalate_to_coach", {"student_id": "ST001", "reason": "refund_now", "summary": "Please call me back today."}),
-        ("escalate_to_coach", {"student_id": "ST001", "reason": "other", "summary": "hi"}),
+        ("reschedule_session", {"session_id": "S001", "new_datetime": "9999-12-31T23:59:59-23:59"}),  # overflows
+        ("reschedule_session", {"session_id": "S001", "new_datetime": "0001-01-01T00:00:00+23:59"}),
+        ("escalate_to_coach", {"student_id": "ST001", "reason": "x" * 61, "summary": "Please call me back today."}),
+        ("escalate_to_coach", {"student_id": "ST001", "reason": " ", "summary": "Please call me back."}),
+        ("escalate_to_coach", {"student_id": "ST001", "reason": "other", "summary": "  "}),
         ("escalate_to_coach", {"student_id": "ST001", "reason": "other", "summary": "x" * 2001}),
         ("log_feedback", {"student_id": "ST001", "text": "   "}),
         ("log_feedback", {"student_id": "ST001", "text": "x" * 2001}),
@@ -70,14 +72,24 @@ def test_student_id_can_be_omitted_when_unambiguous(call):
     assert call("list_sessions", "P006", "parent")["data"]["sessions"][0]["student_id"] == "ST008"
 
 
-def test_escalation_reason_is_validated_but_every_listed_reason_works(call):
-    for reason in (
-        "mentor_change",
-        "schedule_issue",
-        "wellbeing_concern",
-        "progress_concern",
-        "complaint",
-        "billing",
-        "other",
-    ):
+def test_escalation_reason_is_a_free_short_label(call):
+    # The brief gives no list of reasons, so any short label is accepted; the schema suggests a few.
+    for reason in ("mentor_change", "schedule_issue", "billing", "other", "help", "scheduling"):
         assert call("escalate_to_coach", "P001", "parent", reason=reason, summary="A real request for the coach.")["ok"]
+
+
+@pytest.mark.parametrize(
+    ("new_datetime", "missing"),
+    [("2026-12-23", "no time"), ("17:30", "no date"), ("17:30:00+05:30", "no date")],
+)
+def test_half_a_datetime_asks_for_the_other_half(call, log_path, new_datetime, missing):
+    body = call("reschedule_session", "ST001", "teen", session_id="S001", new_datetime=new_datetime)
+    assert error_code(body) == "needs_clarification" and missing in body["error"]["message"]
+    assert log_path.read_text() == ""
+
+
+def test_access_is_checked_before_the_datetime(call):
+    # An outsider learns nothing from how their datetime is judged: they are refused first.
+    for new_datetime in ("2026-12-23", "next tuesday"):
+        body = call("reschedule_session", "P001", "parent", session_id="S012", new_datetime=new_datetime)
+        assert error_code(body) == "forbidden"

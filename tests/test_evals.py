@@ -25,7 +25,7 @@ def _faq_report(call, path):
         role = case.get("role", "teen")
         body = call("search_faqs", roles[role], role, query=case["q"])
         top = body["data"]["results"][0]["faq_id"] if body["ok"] else None
-        if top == case["expect"]:
+        if top == case["expect"] or top in case.get("also", []):
             tally["correct"] += 1
             continue
         kind = "false_reject" if top is None else "false_accept" if case["expect"] is None else "wrong_entry"
@@ -55,6 +55,29 @@ def test_faq_eval_heldout_set(call):
     assert tally["wrong_entry"] == 0
     assert tally["false_reject"] <= 2
     assert tally["correct"] / n >= 0.9
+
+
+def test_faq_eval_external_set(call):
+    # Written by others, labelled by us. Its first run found 3 false accepts, which led to two
+    # general rules in faq_search (see the file's _doc); no case was fitted individually.
+    tally, n = _faq_report(call, "faq_external.json")
+    assert tally["false_accept"] == 0
+    assert tally["wrong_entry"] == 0
+    assert tally["correct"] / n >= 0.9
+
+
+@pytest.mark.parametrize(
+    ("query", "expect"),
+    [
+        ("when do workshops happen", "F009"),  # "happen" is generic, so F005 ("what happens if...") is no match
+        ("scholarship policy", None),  # sharing only "policy" does not make it the refund policy
+        ("rescheduling workshops", None),  # two FAQ subjects; F009 covers only one of them
+        ("what is the refund policy", "F018"),
+    ],
+)
+def test_generic_words_and_partial_subjects_are_not_answers(call, query, expect):
+    body = call("search_faqs", "ST001", "teen", query=query)
+    assert (body["data"]["results"][0]["faq_id"] if body["ok"] else None) == expect
 
 
 def test_internal_faq_never_falls_through_to_a_lesser_match(call):

@@ -17,11 +17,11 @@ from app.errors import ToolError
 
 ROLES = ("teen", "parent", "coach")
 
-# Which roles may call each action tool. Read tools are open to every role and are then
-# scoped per student. Coaches are the target of escalations, so they cannot raise one.
+# Which roles may call each action tool. Every tool is open to every role today and is then
+# scoped per student; the table is kept so a role can be shut out of a tool in one place.
 ACTION_ROLES = {
     "reschedule_session": {"teen", "parent", "coach"},
-    "escalate_to_coach": {"teen", "parent"},
+    "escalate_to_coach": {"teen", "parent", "coach"},
     "log_feedback": {"teen", "parent", "coach"},
 }
 
@@ -47,8 +47,7 @@ def resolve_caller(ds: Dataset, caller_id: str, role: str) -> Caller:
 def require_tool_role(caller: Caller, tool: str) -> None:
     allowed = ACTION_ROLES.get(tool)
     if allowed is not None and caller.role not in allowed:
-        hint = " Escalations go to the coach; a coach can log_feedback instead." if tool == "escalate_to_coach" else ""
-        raise ToolError("forbidden", f"A {caller.role} cannot call {tool}.{hint}")
+        raise ToolError("forbidden", f"A {caller.role} cannot call {tool}.")
 
 
 def students_in_scope(ds: Dataset, caller: Caller) -> list[Student]:
@@ -107,6 +106,19 @@ def require_session(ds: Dataset, caller: Caller, session_id: str) -> Session:
     if all(s.student_id != session.student_id for s in students_in_scope(ds, caller)):
         raise ToolError("forbidden", f"You are not allowed to access session {sid}.")
     return session
+
+
+def assigned_coach(ds: Dataset, student: Student) -> str:
+    """The coach an escalation goes to. Both sides of the data must agree, or no task is created:
+    an escalation reported as filed but routed to nobody would be a wrong answer presented as right."""
+    coach = ds.coaches.get(student.coach_id or "")
+    if coach is None or student.student_id not in coach.student_ids:
+        raise ToolError(
+            "not_found",
+            f"Student {student.student_id} has no assigned coach on record, so no task was created. "
+            "Tell the user their request could not be passed on yet.",
+        )
+    return coach.coach_id
 
 
 def faq_audiences(caller: Caller) -> set[str]:

@@ -17,8 +17,9 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import ValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import clock, policy
 from app.errors import ToolError, ok
@@ -31,19 +32,55 @@ LOG_PATH = Path(os.environ.get("ALCOVIA_ACTIONS_LOG", ROOT / "actions_log.jsonl"
 
 log = logging.getLogger("alcovia")
 
+# Sent with GET /tools so the model reading the tool list knows how to read every response.
+CONVENTIONS = {
+    "identity": "caller_id and role are the signed-in user's identity and come from the app, never from what "
+    "the user types. Never change them to act for someone else; a student the user mentions goes in args.",
+    "error_codes": {
+        "forbidden": "The caller may not see or do this. Do not retry with other ids; tell the user it is not "
+        "available to them.",
+        "not_found": "The id, tool or answer does not exist. Do not guess; say the information is not on record.",
+        "invalid_request": "An argument is wrong or a rule refused the action; the message says which. Explain "
+        "it to the user, or fix the argument and call again.",
+        "needs_clarification": "The request is ambiguous; the message says what is missing. Ask the user, then "
+        "call again.",
+    },
+}
+
 
 def create_app(data_dir: Path = DATA_DIR, log_path: Path = LOG_PATH) -> FastAPI:
     store = Store(data_dir, log_path)
-    app = FastAPI(title="Alcovia assistant tools", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Alcovia assistant tools", version="0.1.0", redoc_url=None)
     app.state.store = store
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        """Unknown routes and wrong methods get the same envelope as tool errors, not FastAPI's default."""
+        if exc.status_code == 405:
+            err = ToolError("invalid_request", f"{request.method} is not supported here. Tools are called with POST.")
+        else:
+            err = ToolError("not_found", "No such endpoint. Use GET /tools, POST /tools/<name> or POST /reset.")
+        return JSONResponse(err.to_envelope(), status_code=exc.status_code)
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        return RedirectResponse("/docs")
 
     @app.get("/tools")
     def list_tools() -> dict:
+        # The schema goes under both names: `input_schema` (Anthropic tool format) and `parameters`
+        # (OpenAI function format), so either kind of client reads it without a mapping step.
         return {
             "tools": [
-                {"name": t.name, "description": t.description, "input_schema": t.input_schema()}
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.input_schema(),
+                    "parameters": t.input_schema(),
+                }
                 for t in REGISTRY.values()
-            ]
+            ],
+            **CONVENTIONS,
         }
 
     @app.post("/reset")

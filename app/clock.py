@@ -4,7 +4,7 @@ The brief fixes "now" in data/meta.json; the system clock is never read. Tests m
 "now" with `set_now` to probe time boundaries.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 # Asia/Kolkata has had no daylight saving since 1945, so a fixed offset is exact.
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
@@ -42,4 +42,10 @@ def parse_datetime(text: str) -> datetime:
     if "T" not in text and " " not in text:
         raise ValueError("needs a date and a time")
     value = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    return value.replace(tzinfo=IST) if value.tzinfo is None else value
+    value = value.replace(tzinfo=IST) if value.tzinfo is None else value
+    try:  # times at the very edge of what Python can represent overflow once shifted or extended
+        value.astimezone(UTC) + timedelta(days=1)
+        value.astimezone(UTC) - timedelta(days=1)
+    except OverflowError:
+        raise ValueError("is out of range") from None
+    return value

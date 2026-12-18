@@ -157,6 +157,13 @@ SYNONYMS = {
 }
 
 
+# Words that say what kind of question is asked, not what it is about ("the ___ policy", "when do
+# ___ happen"). They count towards the score but are never a subject (see `subjects` in search):
+# sharing only "policy" with an FAQ does not make "scholarship policy" the refund policy.
+GENERIC_WORDS = """policy rule happen work detail held available accept allowed allow problem issue question
+    option process procedure""".split()
+
+
 def _stem(word: str) -> str:
     """Crude but idempotent suffix stripping: _stem(_stem(w)) == _stem(w)."""
     if len(word) > 4 and word.endswith("ies"):
@@ -195,6 +202,9 @@ class _Doc:
     answer: frozenset[str]
 
 
+GENERIC = frozenset(_stem(w) for w in GENERIC_WORDS)
+
+
 class FaqIndex:
     def __init__(self, faqs: list[Faq]):
         live = [f for f in faqs if f.superseded_by is None]
@@ -205,6 +215,7 @@ class FaqIndex:
             for t in d.question | d.answer:
                 df[t] = df.get(t, 0) + 1
         self.idf = {t: math.log(1 + n / c) for t, c in df.items()}
+        self.question_words = frozenset().union(*(d.question for d in self.docs))
         # A word no FAQ uses says little about which FAQ fits, but it does say the query is about
         # something extra; weigh it like a fairly common word rather than like the rarest one.
         self.unknown_idf = UNKNOWN_WORD_WEIGHT
@@ -215,6 +226,9 @@ class FaqIndex:
             return []
         weights = {t: self.idf.get(t, self.unknown_idf) for t in q}
         total = sum(weights.values())
+        # Words that are the subject of some FAQ's question ("reschedule", "workshop"). If the query names
+        # two such subjects, an FAQ about only one of them answers a different question.
+        subjects = {t: w for t, w in weights.items() if t in self.question_words and t not in GENERIC}
         scored = []
         for d in self.docs:
             hit_q = sum(w for t, w in weights.items() if t in d.question)
@@ -222,6 +236,9 @@ class FaqIndex:
             if hit_q < MIN_EVIDENCE:
                 continue  # an answer that only shares words with the query does not answer it
             score = (hit_q + 0.6 * hit_a) / total
+            covered = sum(w for t, w in subjects.items() if t in d.question | d.answer)
+            if covered * 2 <= sum(subjects.values()):
+                continue  # half or more of the subjects the query names are not in this FAQ
             if score >= THRESHOLD:
                 scored.append((d.faq, round(score, 4)))
         scored.sort(key=lambda pair: (-pair[1], pair[0].faq_id))

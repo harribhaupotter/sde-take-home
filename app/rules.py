@@ -5,11 +5,11 @@ Sources:
   "up to 3 sessions a month".
 - F016: "no sessions from 30 December to 3 January".
 - Our assumptions (README): the new time also needs 12 hours' notice; a session may not
-  overlap another live session of the same mentor or student; sessions run between 08:00
-  and 21:00 IST; a paused student's sessions are not moved.
+  overlap another live session of the same mentor or student; a paused student's sessions
+  are not moved. No limit on the hour of day is imposed: the data states none.
 """
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from app.clock import IST, to_ist
 from app.data import Dataset, Session
@@ -17,7 +17,6 @@ from app.errors import ToolError
 
 NOTICE = timedelta(hours=12)  # F017
 MONTHLY_LIMIT = 3  # F017
-DAY_START, DAY_END = time(8, 0), time(21, 0)  # assumption; sessions in the data run 11:30-19:45 IST
 
 
 def in_winter_break(day: date) -> bool:  # F016: 30 Dec to 3 Jan inclusive
@@ -69,8 +68,6 @@ def check_new_time(ds: Dataset, session: Session, new_start: datetime, now: date
             f"The new time {_fmt(new_start)} falls in the winter break (30 December to 3 January, "
             "FAQ F016), when no sessions run."
         )
-    if local_start.date() != local_end.date() or not (local_start.time() >= DAY_START and local_end.time() <= DAY_END):
-        raise _refuse(f"The new time {_fmt(new_start)} is outside session hours (08:00 to 21:00 IST).")
     for other in ds.sessions.values():
         if other.session_id == session.session_id or other.status != "scheduled":
             continue

@@ -51,8 +51,16 @@ def test_schema_rejects_what_the_service_rejects(client):
         jsonschema.validate({"student_id": "ST001", "caller_id": "C01"}, schemas["get_roadmap"])
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(
-            {"student_id": "ST009", "reason": "free money", "summary": "x" * 20}, schemas["escalate_to_coach"]
+            {"student_id": "ST009", "reason": "x" * 61, "summary": "help"}, schemas["escalate_to_coach"]
         )
+
+
+def test_tools_endpoint_documents_conventions_for_the_model(client):
+    body = client.get("/tools").json()
+    assert set(body["error_codes"]) == {"forbidden", "not_found", "invalid_request", "needs_clarification"}
+    assert "never from what the user types" in body["identity"]
+    for tool in body["tools"]:  # the same schema under the Anthropic and the OpenAI key
+        assert tool["parameters"] == tool["input_schema"]
 
 
 def test_unknown_tool_is_not_found(call):

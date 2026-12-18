@@ -47,6 +47,33 @@ class StudentArgs(Args):
     student_id: OptionalStudentId
 
 
+_NOT_DONE = re.compile(
+    r"\b(pending|incomplete|unfinished|not (yet )?(submitted|done|finished|completed?|started))\b", re.IGNORECASE
+)
+
+
+def roadmap_warnings(ctx: Context, student_id: str, roadmap: dict) -> list[str]:
+    """Flag a milestone marked done that a later progress entry, naming it, says is not done.
+
+    The two records disagree and neither can be preferred, so the tool reports both rather than
+    presenting the roadmap's status as settled (ST002-G1-M2 vs L057 in the data)."""
+    updated = date.fromisoformat(roadmap["updated_at"])
+    later = [e for e in ctx.ds.progress if e.student_id == student_id and e.date > updated]
+    found = []
+    for goal in roadmap["goals"]:
+        for m in goal["milestones"]:
+            if m["status"] != "done":
+                continue
+            for e in later:
+                if m["title"].casefold() in e.text.casefold() and _NOT_DONE.search(e.text):
+                    found.append(
+                        f"Milestone {m['milestone_id']} ('{m['title']}') is 'done' on this roadmap (updated "
+                        f"{roadmap['updated_at']}), but the later progress entry {e.log_id} ({e.date.isoformat()}) "
+                        "says it is not done yet. Tell the user the records disagree; do not state either as fact."
+                    )
+    return found
+
+
 def get_roadmap(ctx: Context, args: StudentArgs) -> dict:
     student = policy.resolve_student(ctx.ds, ctx.caller, args.student_id)
     roadmap = ctx.ds.roadmaps.get(student.student_id)
@@ -57,7 +84,11 @@ def get_roadmap(ctx: Context, args: StudentArgs) -> dict:
             "Do not describe goals or milestones for this student.",
             suggested_tool="escalate_to_coach",
         )
-    return views.roadmap_view(student.student_id, roadmap)
+    view = views.roadmap_view(student.student_id, roadmap)
+    warnings = roadmap_warnings(ctx, student.student_id, roadmap)
+    if warnings:  # only present when there is something to flag, so the usual shape is unchanged
+        view["warnings"] = warnings
+    return view
 
 
 # ---------------------------------------------------------------- list_sessions
@@ -178,7 +209,9 @@ TOOLS = [
         "Get a student's roadmap: their goals, each with milestones that have a title, status ('done', "
         "'in_progress' or 'not_started') and due_date. Use it for questions like 'what's left on the roadmap?' "
         "or 'is the prototype done?'. updated_at says when the roadmap was last updated; mention it if a "
-        "status might be out of date. A milestone that is not done and past its due_date is overdue. "
+        "status might be out of date. A milestone that is not done and past its due_date is overdue. If the "
+        "response has a 'warnings' list, a later progress entry contradicts a milestone's status: tell the user "
+        "the records disagree rather than picking one. "
         "not_found with a student that exists means no roadmap has been set up yet: say so, never invent goals. "
         + ERRORS_STUDENT,
         StudentArgs,

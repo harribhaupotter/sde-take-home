@@ -86,19 +86,19 @@ def test_winter_break_edges_in_ist(call, when, allowed):
         assert error_code(body) == "invalid_request" and "winter break" in body["error"]["message"]
 
 
-# ---------------------------------------------------------------- session hours (assumption)
-@pytest.mark.parametrize(
-    ("when", "allowed"),
-    [
-        ("2026-12-23T08:00:00+05:30", True),
-        ("2026-12-23T07:59:00+05:30", False),
-        ("2026-12-23T20:15:00+05:30", True),  # ends 21:00
-        ("2026-12-23T20:16:00+05:30", False),
-        ("2026-12-23T03:00:00+05:30", False),
-    ],
-)
-def test_session_hours(call, when, allowed):
-    assert move(call, "S001", when)["ok"] is allowed
+# ---------------------------------------------------------------- no invented hour-of-day rule
+@pytest.mark.parametrize("when", ["2026-12-23T07:30:00+05:30", "2026-12-23T21:30:00+05:30"])
+def test_no_hour_of_day_limit_is_invented(call, when):
+    assert move(call, "S001", when)["ok"]  # the data states no session hours, so none are enforced
+
+
+def test_session_ending_exactly_when_the_break_starts_is_allowed(call):
+    assert move(call, "S001", "2026-12-29T23:15:00+05:30")["ok"]  # 45 min, ends at 30 Dec 00:00
+
+
+def test_session_running_into_the_break_is_refused(call):
+    body = move(call, "S001", "2026-12-29T23:16:00+05:30")
+    assert error_code(body) == "invalid_request" and "winter break" in body["error"]["message"]
 
 
 # ---------------------------------------------------------------- clashes

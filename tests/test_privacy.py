@@ -93,11 +93,11 @@ def test_escalate_to_coach(call, log_path, student_id, relation, caller_id, role
     body = call(
         "escalate_to_coach", caller_id, role, student_id=student_id, reason="other", summary="Please call us back."
     )
-    if relation in ALLOWED and role != "coach":
+    if relation in ALLOWED:
         assert body["ok"]
         expected_coach = next(s["coach_id"] for s in RAW_STUDENTS if s["student_id"] == student_id)
         assert body["data"]["task"]["coach_id"] == expected_coach
-    else:  # outsiders are refused; coaches are the target of escalations, not a source
+    else:
         assert error_code(body) == "forbidden"
         assert log_path.read_text() == ""
 
