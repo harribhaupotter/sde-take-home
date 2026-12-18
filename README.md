@@ -4,9 +4,11 @@ Eight tools over HTTP for an assistant that serves teens, parents and coaches. A
 
 ## Run
 
+Needs [uv](https://docs.astral.sh/uv/getting-started/installation/) (one-line install; it fetches Python 3.12 and the locked dependencies itself), or Docker.
+
 ```bash
 uv run app                 # installs dependencies on first run, serves http://127.0.0.1:8000
-docker compose up          # alternative: the same service in a container on port 8000
+docker compose up          # alternative: the same service in a container (PORT=9000 docker compose up if 8000 is busy)
 uv run pytest              # 392 tests and evals; add -s to print the eval reports
 python scripts/smoke.py    # sample calls and adversarial calls against a running server
 uv run python scripts/mutation_check.py   # breaks each rule in turn; the tests must notice (~2 min)
